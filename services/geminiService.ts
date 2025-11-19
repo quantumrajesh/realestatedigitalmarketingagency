@@ -1,10 +1,8 @@
 import { GoogleGenAI, HarmCategory, HarmBlockThreshold } from "@google/genai";
 
-const apiKey = process.env.API_KEY || '';
-
 // Helper to get AI client
 const getAiClient = () => {
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({ apiKey: process.env.API_KEY });
 };
 
 export const generateChatResponse = async (
@@ -73,44 +71,53 @@ export const promptApiKeySelection = async (): Promise<void> => {
   }
 };
 
+const generateVideoInternal = async (prompt: string) => {
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY }); 
+  
+  let operation = await ai.models.generateVideos({
+    model: 'veo-3.1-fast-generate-preview',
+    prompt: `Cinematic real estate commercial: ${prompt}, 4k, high luxury, smooth motion`,
+    config: {
+      numberOfVideos: 1,
+      resolution: '720p',
+      aspectRatio: '16:9'
+    }
+  });
+
+  // Polling loop
+  while (!operation.done) {
+    await new Promise(resolve => setTimeout(resolve, 5000)); // Wait 5s
+    operation = await ai.operations.getVideosOperation({ operation });
+  }
+
+  const videoUri = operation.response?.generatedVideos?.[0]?.video?.uri;
+  if (videoUri) {
+    // Append key for download
+    return `${videoUri}&key=${process.env.API_KEY}`;
+  }
+  return null;
+};
+
 export const generatePromoVideo = async (prompt: string): Promise<string | null> => {
   try {
     // Ensure key is selected for Veo
     const hasKey = await checkApiKeySelection();
     if (!hasKey) {
       await promptApiKeySelection();
-      // Re-check
-      const keySelected = await checkApiKeySelection();
-      if (!keySelected) throw new Error("API Key not selected for Veo.");
+      // Removed immediate re-check to prevent race condition error
     }
 
-    // Create NEW instance for Veo to pick up the selected key if strictly needed by environment
-    // In this specific runtime, we use the global process.env.API_KEY, but window.aistudio flow updates the backend context.
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY }); 
-    
-    let operation = await ai.models.generateVideos({
-      model: 'veo-3.1-fast-generate-preview',
-      prompt: `Cinematic real estate commercial: ${prompt}, 4k, high luxury, smooth motion`,
-      config: {
-        numberOfVideos: 1,
-        resolution: '720p',
-        aspectRatio: '16:9'
+    try {
+      return await generateVideoInternal(prompt);
+    } catch (error: any) {
+      // Retry once if entity not found (key issue)
+      if (error.toString().includes("Requested entity was not found")) {
+        console.warn("Key might be missing, prompting again...");
+        await promptApiKeySelection();
+        return await generateVideoInternal(prompt);
       }
-    });
-
-    // Polling loop
-    while (!operation.done) {
-      await new Promise(resolve => setTimeout(resolve, 5000)); // Wait 5s
-      operation = await ai.operations.getVideosOperation({ operation });
+      throw error;
     }
-
-    const videoUri = operation.response?.generatedVideos?.[0]?.video?.uri;
-    if (videoUri) {
-      // Append key for download
-      const videoUrl = `${videoUri}&key=${process.env.API_KEY}`;
-      return videoUrl;
-    }
-    return null;
 
   } catch (error) {
     console.error("Video Gen Error:", error);
