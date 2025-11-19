@@ -1,0 +1,7 @@
+{
+  "name": "Copy of Grow Boost Digital",
+  "description": "Premium digital marketing agency for Real Estate Agents, Developers, and Builders.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
